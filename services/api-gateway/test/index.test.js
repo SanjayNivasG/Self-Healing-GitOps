@@ -2,8 +2,19 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { createApp } = require('../index');
-const { createApp: createProductApp } = require('../../product-service/index');
-const { createApp: createOrderApp } = require('../../order-service/index');
+
+function createJsonStub(routes) {
+  return (req, res) => {
+    const payload = routes[req.url];
+    if (!payload) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Not Found' }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(payload));
+  };
+}
 
 async function listenEphemeral(appOrHandler) {
   const server = typeof appOrHandler === 'function' && !appOrHandler.listen
@@ -61,10 +72,22 @@ describe('api-gateway', () => {
   });
 
   it('proxies GET /products and GET /orders to backend services', async () => {
-    const { app: productApp } = createProductApp();
-    const { app: orderApp } = createOrderApp();
-    const productSrv = await listenEphemeral(productApp);
-    const orderSrv = await listenEphemeral(orderApp);
+    const productSrv = await listenEphemeral(createJsonStub({
+      '/health': { status: 'ok', service: 'product-service' },
+      '/products': {
+        service: 'product-service',
+        count: 1,
+        products: [{ id: 'prod-101', name: 'Mechanical Keyboard', price: 89.99, category: 'Electronics' }]
+      }
+    }));
+    const orderSrv = await listenEphemeral(createJsonStub({
+      '/health': { status: 'ok', service: 'order-service' },
+      '/orders': {
+        service: 'order-service',
+        count: 1,
+        orders: [{ id: 'ord-1001', product: 'Mechanical Keyboard', quantity: 1, status: 'confirmed' }]
+      }
+    }));
     const { app: gwApp } = createApp({
       productServiceUrl: productSrv.url,
       orderServiceUrl: orderSrv.url
