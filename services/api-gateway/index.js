@@ -1,4 +1,5 @@
 const express = require('express');
+const client = require('prom-client');
 
 const SERVICE_NAME = 'api-gateway';
 const DEFAULT_PORT = 3000;
@@ -73,8 +74,54 @@ async function fetchUpstreamJson(serviceName, url, timeoutMs) {
   }
 }
 
+function createMetrics(appVersion) {
+  const register = new client.Registry();
+  register.setDefaultLabels({ service: SERVICE_NAME, version: appVersion });
+  client.collectDefaultMetrics({ register });
+
+  const httpRequestsTotal = new client.Counter({
+    name: 'http_requests_total',
+    help: 'Total number of HTTP requests',
+    labelNames: ['method', 'route', 'status_code', 'service', 'version'],
+    registers: [register]
+  });
+
+  const httpRequestDurationSeconds = new client.Histogram({
+    name: 'http_request_duration_seconds',
+    help: 'Duration of HTTP requests in seconds',
+    labelNames: ['method', 'route', 'status_code', 'service', 'version'],
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5],
+    registers: [register]
+  });
+
+  const httpErrors5xxTotal = new client.Counter({
+    name: 'http_requests_errors_5xx_total',
+    help: 'Total number of HTTP 5xx error responses',
+    labelNames: ['method', 'route', 'service', 'version'],
+    registers: [register]
+  });
+
+  const serviceHealthStatus = new client.Gauge({
+    name: 'service_health_status',
+    help: 'Service health status (1 = healthy, 0 = unhealthy)',
+    labelNames: ['service', 'version'],
+    registers: [register]
+  });
+
+  return {
+    register,
+    httpRequestsTotal,
+    httpRequestDurationSeconds,
+    httpErrors5xxTotal,
+    serviceHealthStatus
+  };
+}
+
 function createApp(options = {}) {
   const app = express();
+  const appVersion = String(options.appVersion || process.env.APP_VERSION || 'v1');
+  const metrics = createMetrics(appVersion);
+
   const productServiceUrl = (
     options.productServiceUrl ||
     process.env.PRODUCT_SERVICE_URL ||
@@ -85,6 +132,16 @@ function createApp(options = {}) {
     process.env.ORDER_SERVICE_URL ||
     DEFAULT_ORDER_SERVICE_URL
   ).replace(/\/+$/, '');
+  const productServiceHealthUrl = (
+    options.productServiceHealthUrl ||
+    process.env.PRODUCT_SERVICE_HEALTH_URL ||
+    `${productServiceUrl}/health`
+  );
+  const orderServiceHealthUrl = (
+    options.orderServiceHealthUrl ||
+    process.env.ORDER_SERVICE_HEALTH_URL ||
+    `${orderServiceUrl}/health`
+  );
   const requestTimeoutMs = Number(
     options.requestTimeoutMs ||
     process.env.REQUEST_TIMEOUT_MS ||
@@ -100,13 +157,46 @@ function createApp(options = {}) {
   app.use(express.json());
 
   app.use((req, res, next) => {
-    const start = Date.now();
+    const startNs = process.hrtime.bigint();
     res.on('finish', () => {
+      const durationSec = Number(process.hrtime.bigint() - startNs) / 1e9;
+      const route = req.route && req.route.path ? req.route.path : req.path;
+      const statusCode = String(res.statusCode);
+
+      if (route !== '/metrics') {
+        metrics.httpRequestsTotal.inc({
+          method: req.method,
+          route,
+          status_code: statusCode,
+          service: SERVICE_NAME,
+          version: appVersion
+        });
+        metrics.httpRequestDurationSeconds.observe(
+          {
+            method: req.method,
+            route,
+            status_code: statusCode,
+            service: SERVICE_NAME,
+            version: appVersion
+          },
+          durationSec
+        );
+        if (res.statusCode >= 500) {
+          metrics.httpErrors5xxTotal.inc({
+            method: req.method,
+            route,
+            service: SERVICE_NAME,
+            version: appVersion
+          });
+        }
+      }
+
       log('info', 'HTTP request completed', {
         method: req.method,
         path: req.originalUrl,
         statusCode: res.statusCode,
-        durationMs: Date.now() - start
+        version: appVersion,
+        durationMs: Math.round(durationSec * 1000)
       });
     });
     next();
@@ -118,10 +208,12 @@ function createApp(options = {}) {
       service: SERVICE_NAME,
       status: 'running',
       version: '1.0.0',
+      appVersion,
       endpoints: [
         '/health',
         '/health/live',
         '/health/ready',
+        '/metrics',
         '/products',
         '/orders'
       ]
@@ -129,10 +221,14 @@ function createApp(options = {}) {
   });
 
   function handleLiveness(_req, res) {
-    if (!state.isReady || state.isShuttingDown) {
+    const healthy = state.isReady && !state.isShuttingDown;
+    metrics.serviceHealthStatus.set({ service: SERVICE_NAME, version: appVersion }, healthy ? 1 : 0);
+
+    if (!healthy) {
       return res.status(503).json({
         status: 'unhealthy',
         service: SERVICE_NAME,
+        version: appVersion,
         ready: state.isReady,
         shuttingDown: state.isShuttingDown,
         timestamp: new Date().toISOString()
@@ -142,6 +238,7 @@ function createApp(options = {}) {
     return res.status(200).json({
       status: 'ok',
       service: SERVICE_NAME,
+      version: appVersion,
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString()
     });
@@ -160,8 +257,8 @@ function createApp(options = {}) {
     }
 
     const checks = await Promise.allSettled([
-      fetchUpstreamJson('product-service', `${productServiceUrl}/health`, requestTimeoutMs),
-      fetchUpstreamJson('order-service', `${orderServiceUrl}/health`, requestTimeoutMs)
+      fetchUpstreamJson('product-service', productServiceHealthUrl, requestTimeoutMs),
+      fetchUpstreamJson('order-service', orderServiceHealthUrl, requestTimeoutMs)
     ]);
 
     const dependencies = {
@@ -176,6 +273,17 @@ function createApp(options = {}) {
       dependencies,
       timestamp: new Date().toISOString()
     });
+  });
+
+  app.get('/metrics', async (_req, res, next) => {
+    try {
+      const healthy = state.isReady && !state.isShuttingDown;
+      metrics.serviceHealthStatus.set({ service: SERVICE_NAME, version: appVersion }, healthy ? 1 : 0);
+      res.set('Content-Type', metrics.register.contentType);
+      res.status(200).send(await metrics.register.metrics());
+    } catch (err) {
+      next(err);
+    }
   });
 
   function createProxyHandler(targetService, targetUrl) {
@@ -233,7 +341,7 @@ function createApp(options = {}) {
     });
   });
 
-  return { app, state };
+  return { app, state, metrics };
 }
 
 function startServer(options = {}) {

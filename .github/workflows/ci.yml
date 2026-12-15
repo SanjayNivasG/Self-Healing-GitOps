@@ -68,7 +68,7 @@ jobs:
 
       - name: Log in to GitHub Container Registry
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -76,11 +76,11 @@ jobs:
 
       - name: Extract Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/shopflow-${{ matrix.service }}
           tags: |
-            type=sha,prefix=sha-
+            type=sha,prefix=sha-,format=short
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and optionally push Docker image
@@ -93,3 +93,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Publish immutable tag summary for GitOps
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "### Published GHCR Image (${{ matrix.service }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Immutable tag: \`ghcr.io/${{ github.repository_owner }}/shopflow-${{ matrix.service }}:sha-${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  validate-compose:
+    name: Validate Docker Compose
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Validate docker-compose.yml
+        run: docker compose config -q

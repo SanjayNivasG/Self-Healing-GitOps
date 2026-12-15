@@ -181,6 +181,22 @@ describe('api-gateway', () => {
     }
   });
 
+  it('GET /metrics exposes Prometheus metrics', async () => {
+    const { app: gwApp } = createApp();
+    const gw = await listenEphemeral(gwApp);
+    try {
+      await fetch(`${gw.url}/`);
+      const res = await fetch(`${gw.url}/metrics`);
+      assert.equal(res.status, 200);
+      const text = await res.text();
+      assert.match(text, /http_requests_total/);
+      assert.match(text, /http_request_duration_seconds/);
+      assert.match(text, /service_health_status\{service="api-gateway",version="v1"\} 1/);
+    } finally {
+      await gw.close();
+    }
+  });
+
   it('returns 404 JSON for invalid routes', async () => {
     const { app: gwApp } = createApp();
     const gw = await listenEphemeral(gwApp);

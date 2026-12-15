@@ -1,0 +1,179 @@
+{
+  "uid": "shopflow-canary-overview",
+  "title": "ShopFlow GitOps & Canary Observability",
+  "tags": ["shopflow", "canary"],
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Product Service Health",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "shopflow-prometheus" },
+      "targets": [
+        {
+          "expr": "max(service_health_status{service=\"product-service\"})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": { "text": "HEALTHY", "color": "green" },
+                "0": { "text": "UNHEALTHY", "color": "red" }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Order Service Health",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "shopflow-prometheus" },
+      "targets": [
+        {
+          "expr": "max(service_health_status{service=\"order-service\"})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": { "text": "HEALTHY", "color": "green" },
+                "0": { "text": "UNHEALTHY", "color": "red" }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "API Gateway Health",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "shopflow-prometheus" },
+      "targets": [
+        {
+          "expr": "max(service_health_status{service=\"api-gateway\"})",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "1": { "text": "HEALTHY", "color": "green" },
+                "0": { "text": "UNHEALTHY", "color": "red" }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Rollout Status (product-service)",
+      "gridPos": { "h": 4, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "shopflow-prometheus" },
+      "targets": [
+        {
+          "expr": "rollout_info{namespace=\"shopflow\",name=\"product-service\"}",
+          "legendFormat": "{{phase}}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "textMode": "name",
+        "colorMode": "background"
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Total HTTP Requests (req/s)",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "shopflow-prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total[1m])) by (service)",
+          "legendFormat": "{{service}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Successful Requests (2xx req/s)",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "shopflow-prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total{status_code=~\"2..\"}[1m])) by (service)",
+          "legendFormat": "{{service}} (2xx)",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "HTTP 5xx Errors (err/s)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "shopflow-prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_errors_5xx_total[1m])) by (service, version)",
+          "legendFormat": "{{service}} ({{version}})",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Request Latency p95 (seconds)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "shopflow-prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{route=~\"/products|/orders\"}[1m])) by (le, service, version))",
+          "legendFormat": "{{service}} {{version}} p95",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Canary vs Stable Product Service Traffic (by version & status)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "shopflow-prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total{service=\"product-service\",route=\"/products\"}[1m])) by (version, status_code)",
+          "legendFormat": "{{version}} (HTTP {{status_code}})",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

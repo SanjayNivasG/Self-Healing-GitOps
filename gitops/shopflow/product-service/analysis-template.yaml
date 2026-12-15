@@ -1,0 +1,51 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+
+metadata:
+  name: product-service-canary-analysis
+  namespace: shopflow
+  labels:
+    app: product-service
+    app.kubernetes.io/part-of: shopflow
+
+spec:
+  metrics:
+    - name: http-request-availability
+      initialDelay: 15s
+      interval: 10s
+      failureLimit: 1
+      inconclusiveLimit: 1
+      successCondition: len(result) > 0 && result[0] > 0
+      provider:
+        prometheus:
+          address: http://prometheus-server.monitoring.svc.cluster.local:9090
+          query: |
+            sum(rate(http_requests_total{service="product-service",route="/products"}[1m]))
+
+    - name: http-5xx-error-rate
+      initialDelay: 15s
+      interval: 10s
+      failureLimit: 1
+      inconclusiveLimit: 1
+      successCondition: len(result) > 0 && result[0] < 0.05
+      provider:
+        prometheus:
+          address: http://prometheus-server.monitoring.svc.cluster.local:9090
+          query: |
+            (sum(rate(http_requests_errors_5xx_total{service="product-service",route="/products"}[1m])) or vector(0))
+            /
+            (sum(rate(http_requests_total{service="product-service",route="/products"}[1m])) > 0)
+
+    - name: http-latency-p95
+      initialDelay: 15s
+      interval: 10s
+      failureLimit: 1
+      inconclusiveLimit: 1
+      successCondition: len(result) > 0 && result[0] < 0.5
+      provider:
+        prometheus:
+          address: http://prometheus-server.monitoring.svc.cluster.local:9090
+          query: |
+            histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{service="product-service",route="/products"}[1m])) by (le))
+            and
+            (sum(rate(http_requests_total{service="product-service",route="/products"}[1m])) > 0)

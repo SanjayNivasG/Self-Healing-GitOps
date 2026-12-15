@@ -60,6 +60,18 @@ describe('order-service', () => {
     });
   });
 
+  it('GET /metrics exposes Prometheus metrics', async () => {
+    await withTestServer({}, async ({ baseUrl }) => {
+      await fetch(`${baseUrl}/orders`);
+      const res = await fetch(`${baseUrl}/metrics`);
+      assert.equal(res.status, 200);
+      const text = await res.text();
+      assert.match(text, /http_requests_total/);
+      assert.match(text, /http_request_duration_seconds/);
+      assert.match(text, /service_health_status\{service="order-service",version="v1"\} 1/);
+    });
+  });
+
   it('returns 404 JSON for unknown routes', async () => {
     await withTestServer({}, async ({ baseUrl }) => {
       const res = await fetch(`${baseUrl}/does-not-exist`);

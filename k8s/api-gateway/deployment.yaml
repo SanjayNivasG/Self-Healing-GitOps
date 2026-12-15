@@ -1,5 +1,6 @@
 apiVersion: apps/v1
 kind: Deployment
+
 metadata:
   name: api-gateway
   namespace: shopflow
@@ -7,27 +8,34 @@ metadata:
     app: api-gateway
     app.kubernetes.io/name: api-gateway
     app.kubernetes.io/part-of: shopflow
+
 spec:
   replicas: 1
+
   selector:
     matchLabels:
       app: api-gateway
+
   template:
     metadata:
       labels:
         app: api-gateway
         app.kubernetes.io/name: api-gateway
         app.kubernetes.io/part-of: shopflow
+
     spec:
       restartPolicy: Always
+
       containers:
         - name: api-gateway
           image: self-healing-gitops-api-gateway:latest
           imagePullPolicy: IfNotPresent
+
           ports:
             - name: http
               containerPort: 3000
               protocol: TCP
+
           env:
             - name: NODE_ENV
               value: "production"
@@ -41,6 +49,7 @@ spec:
               value: "http://order-service:3002"
             - name: REQUEST_TIMEOUT_MS
               value: "3000"
+
           resources:
             requests:
               cpu: "50m"
@@ -48,6 +57,7 @@ spec:
             limits:
               cpu: "250m"
               memory: "192Mi"
+
           livenessProbe:
             httpGet:
               path: /health/live
@@ -56,6 +66,7 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 3
+
           readinessProbe:
             httpGet:
               path: /health/ready
