@@ -11,7 +11,7 @@ spec:
   project: default
 
   source:
-    repoURL: https://github.com/SanjayNivasG/Self-Healing-GitOps.git
+    repoURL: https://github.com/SanjayNivasG/Self-Healing-GitOps-with-automated-canary-RollBacks.git
     targetRevision: main
     path: gitops/shopflow
     directory:
